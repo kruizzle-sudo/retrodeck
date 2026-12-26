@@ -1,0 +1,82 @@
+name: RetroDeck
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      testflight:
+        description: Archive with the iOS 27.1 SDK and upload to TestFlight
+        type: boolean
+        default: false
+
+env:
+  # Xcode 27.1+ is the first SDK with the iPhone Duo simulator and ReservedRegion (fold) API.
+  XCODE: /Applications/Xcode_27.1.app
+  DUO_FLAGS: SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) DUO_SDK
+
+jobs:
+  build:
+    name: Build for iPhone Duo (iOS 27.1 SDK)
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s "$XCODE" && xcodebuild -version
+      - name: Generate project
+        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen; xcodegen generate
+      - name: Build with DUO_SDK for the iPhone Duo simulator
+        run: |
+          UDID=$(xcrun simctl list devices available | grep "iPhone Duo" | head -1 | grep -oE '[0-9A-F-]{36}')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcodebuild -project RetroDeck.xcodeproj -scheme RetroDeck -destination "id=$UDID" \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO "$DUO_FLAGS" build
+      - name: Run on the Duo simulator and screenshot
+        continue-on-error: true
+        run: |
+          mkdir -p shots
+          APP=$(find build -name RetroDeck.app -path "*iphonesimulator*" | head -1)
+          xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl launch "$UDID" com.krunalpatel.retrodeck -demo
+          sleep 5; xcrun simctl io "$UDID" screenshot shots/duo-default.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: duo-screenshots
+          path: shots
+          if-no-files-found: ignore
+
+  testflight:
+    name: Archive and upload to TestFlight
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.testflight }}
+    needs: build
+    runs-on: xcode-27
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s "$XCODE" && xcodebuild -version
+      - name: Check App Store Connect secrets
+        run: |
+          for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
+            [ -n "${!v}" ] || { echo "::error::Missing repository secret $v"; exit 1; }
+          done
+      - name: Write API key
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8"
+          echo "AUTH=-authenticationKeyPath $RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8 -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID" >> "$GITHUB_ENV"
+      - name: Generate project
+        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen; xcodegen generate
+      - name: Archive
+        run: |
+          xcodebuild archive -project RetroDeck.xcodeproj -scheme RetroDeck -destination 'generic/platform=iOS' \
+            -archivePath build/RetroDeck.xcarchive -allowProvisioningUpdates $AUTH "$DUO_FLAGS"
+      - name: Export and upload
+        run: |
+          xcodebuild -exportArchive -archivePath build/RetroDeck.xcarchive \
+            -exportOptionsPlist scripts/ExportOptions.plist -exportPath build/export -allowProvisioningUpdates $AUTH
