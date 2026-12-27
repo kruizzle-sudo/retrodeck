@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import AuthenticationServices
 
 @main
@@ -32,8 +33,11 @@ final class AppModel: ObservableObject {
     let themes = ThemeStore()
     let sfx = SFXEngine()
     private(set) var service: MusicService?
+    private var authObservation: AnyCancellable?
 
     init() {
+        // SwiftUI only observes AppModel; without this, saving the Client ID never re-enables Connect.
+        authObservation = auth.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         spectrum.sfx = sfx
         player.onSignedOut = { [weak self] in self?.signOut() }
         #if DEBUG
@@ -230,13 +234,23 @@ struct SignInView: View {
     var body: some View {
         ZStack {
             SurfaceView()
-            ViewThatFits(in: .vertical) {
-                content
-                ScrollView { content }
+            // One stable ScrollView: swapping views when the keyboard shrinks the height
+            // (ViewThatFits) rebuilds the TextField and drops focus before anything can be typed.
+            GeometryReader { geo in
+                ScrollView {
+                    content
+                        .frame(maxWidth: 460)
+                        .padding(24)
+                        .frame(maxWidth: .infinity, minHeight: geo.size.height)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollDismissesKeyboard(.interactively)
             }
-            .frame(maxWidth: 460)
-            .padding(24)
         }
+    }
+
+    private var canSaveClientID: Bool {
+        clientIDDraft.trimmingCharacters(in: .whitespacesAndNewlines).count >= 16
     }
 
     private var content: some View {
@@ -274,12 +288,15 @@ struct SignInView: View {
                     HStack {
                         TextField("", text: $clientIDDraft, prompt: Text("Client ID").foregroundStyle(theme.display.opacity(0.45)))
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .submitLabel(.done)
+                            .onSubmit { if canSaveClientID { app.auth.setClientID(clientIDDraft) } }
                             .font(.system(.body, design: .monospaced))
                             .padding(10).recessed(theme).foregroundStyle(theme.display)
-                        Button("Save") { app.auth.setClientID(clientIDDraft) }
-                            .buttonStyle(KeyStyle())
-                            .disabled(clientIDDraft.trimmingCharacters(in: .whitespaces).count < 16)
-                            .frame(width: 80, height: 44)
+                        Button { app.auth.setClientID(clientIDDraft) } label: {
+                            Text("Save").frame(width: 80, height: 44)
+                        }
+                        .buttonStyle(KeyStyle())
+                        .disabled(!canSaveClientID)
                     }
                 }
             }
