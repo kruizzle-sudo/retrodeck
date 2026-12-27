@@ -23,6 +23,8 @@ extension Color {
 
 struct Theme: Identifiable, Equatable {
     enum Surface { case brushedMetal, wood, matte, lcdGrid }
+    /// `deck` is the turntable console; `clickWheel` swaps the Deck tab for an LCD and wheel.
+    enum Layout { case deck, clickWheel }
 
     let id: String
     let name: String
@@ -42,6 +44,7 @@ struct Theme: Identifiable, Equatable {
     let meter: [Color]      // low, mid, high
     let fontDesign: Font.Design
     let isDark: Bool
+    var layout: Layout = .deck
 
     static let all: [Theme] = [
         Theme(id: "technics", name: "Silver 1200", tagline: "Brushed aluminium, strobe red",
@@ -92,6 +95,23 @@ struct Theme: Identifiable, Equatable {
               labelA: Color(hex: 0x1E6F73), labelB: Color(hex: 0x5CFFE1),
               meter: [Color(hex: 0x5CFFE1), Color(hex: 0x5CFFE1), Color(hex: 0xFF5C7A)],
               fontDesign: .monospaced, isDark: true),
+        // The two click-wheel themes keep `panel` as a pale LCD in both bodies, with dark `display` text.
+        Theme(id: "wheel", name: "Click Wheel", tagline: "Silver pocket player, blue menus",
+              surface: .matte,
+              chassis: Color(hex: 0xEDEEF0), chassisDark: Color(hex: 0xC9CCD1), panel: Color(hex: 0xE9EFF4),
+              ink: Color(hex: 0x2B2D31), inkDim: Color(hex: 0x7C8087), display: Color(hex: 0x15181C),
+              accent: Color(hex: 0x2D7FE3), platter: Color(hex: 0xD9DCE0), vinyl: Color(hex: 0x2A2C30),
+              labelA: Color(hex: 0x2D7FE3), labelB: Color(hex: 0xDCE9FA),
+              meter: [Color(hex: 0x2D7FE3), Color(hex: 0x2D7FE3), Color(hex: 0xE5484D)],
+              fontDesign: .default, isDark: false, layout: .clickWheel),
+        Theme(id: "wheel-onyx", name: "Click Wheel Onyx", tagline: "Black pocket player, blue menus",
+              surface: .matte,
+              chassis: Color(hex: 0x2C2D30), chassisDark: Color(hex: 0x111214), panel: Color(hex: 0xE9EFF4),
+              ink: Color(hex: 0xF2F3F5), inkDim: Color(hex: 0x8C9097), display: Color(hex: 0x15181C),
+              accent: Color(hex: 0x2D7FE3), platter: Color(hex: 0x1B1C1F), vinyl: Color(hex: 0x08080A),
+              labelA: Color(hex: 0x2D7FE3), labelB: Color(hex: 0xDCE9FA),
+              meter: [Color(hex: 0x2D7FE3), Color(hex: 0x2D7FE3), Color(hex: 0xE5484D)],
+              fontDesign: .default, isDark: true, layout: .clickWheel),
     ]
 }
 

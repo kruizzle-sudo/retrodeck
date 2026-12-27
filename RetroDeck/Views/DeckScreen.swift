@@ -8,35 +8,40 @@ import SwiftUI
 ///  - `console`  wide landscape window (open Duo): Deck A | fold | Deck B, nothing under the crease
 ///  - `laptop`   open Duo folded like a laptop: deck above the crease, controls below it
 struct DeckScreen: View {
-    private enum Layout: Equatable { case stacked, side, console, laptop }
+    enum Layout: Equatable { case stacked, side, console, laptop }
 
     @Environment(\.foldOverride) private var foldOverride
+    @Environment(\.theme) private var theme
     @State private var committed: Layout?
 
     var body: some View {
         GeometryReader { geo in
-            let fold = geo.fold(override: foldOverride)
-            let proposed = Self.layout(for: geo.size, fold: fold)
-            Group {
-                switch committed ?? proposed {
-                case .stacked: StackedDeck()
-                case .side: SideDeck(size: geo.size)
-                case .console: ConsoleDecks(size: geo.size, fold: fold.frame)
-                case .laptop: LaptopDecks(size: geo.size, fold: fold.frame)
+            if theme.layout == .clickWheel {
+                PodDeck()
+            } else {
+                let fold = geo.fold(override: foldOverride)
+                let proposed = Self.layout(for: geo.size, fold: fold)
+                Group {
+                    switch committed ?? proposed {
+                    case .stacked: StackedDeck()
+                    case .side: SideDeck(size: geo.size)
+                    case .console: ConsoleDecks(size: geo.size, fold: fold.frame)
+                    case .laptop: LaptopDecks(size: geo.size, fold: fold.frame)
+                    }
                 }
-            }
-            // Unfolding passes through transient window sizes for ~130 ms; don't flash intermediate layouts.
-            .task(id: proposed) {
-                if committed == nil { committed = proposed; return }
-                guard committed != proposed else { return }
-                try? await Task.sleep(for: .milliseconds(150))
-                if !Task.isCancelled { committed = proposed }
+                // Unfolding passes through transient window sizes for ~130 ms; don't flash intermediate layouts.
+                .task(id: proposed) {
+                    if committed == nil { committed = proposed; return }
+                    guard committed != proposed else { return }
+                    try? await Task.sleep(for: .milliseconds(150))
+                    if !Task.isCancelled { committed = proposed }
+                }
             }
         }
         .background(SurfaceView())
     }
 
-    private static func layout(for size: CGSize, fold: FoldInfo) -> Layout {
+    static func layout(for size: CGSize, fold: FoldInfo) -> Layout {
         if fold.isActive { return fold.isVertical ? .console : .laptop }
         if size.height > size.width { return .stacked }
         return size.width >= 700 ? .console : .side
